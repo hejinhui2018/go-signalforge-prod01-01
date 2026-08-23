@@ -38,8 +38,10 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 func (s *Store) MarkDelivered(ctx context.Context, id string, at domainTime) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.ExecContext(ctx, `UPDATE notifications SET status = ?, delivered_at = ?, next_retry_at = ? WHERE id = ?`,
-		string(domain.DeliveryDelivered), formatTime(at), formatTime(at), id)
+	// The status predicate makes the transition idempotent: a second drain
+	// cannot advance an already delivered or dead-lettered row again.
+	res, err := s.db.ExecContext(ctx, `UPDATE notifications SET status = ?, delivered_at = ?, next_retry_at = ? WHERE id = ? AND status = ?`,
+		string(domain.DeliveryDelivered), formatTime(at), formatTime(at), id, string(domain.DeliveryPending))
 	if err != nil {
 		return fmt.Errorf("store: mark delivered %s: %w", id, err)
 	}

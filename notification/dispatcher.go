@@ -108,7 +108,24 @@ func NewDispatcher(queue Queue, sink Sink, clock domain.Clock, cfg Config, log f
 // DrainOnce performs one sweep: it loads all due notifications and attempts to
 // deliver each, recording the outcome. It returns the number of notifications
 // processed and the number delivered.
+//
+// The whole sweep is serialized by d.mu. This is essential for correctness
+// because PendingNotifications (the load) and MarkDelivered / MarkRetry (the
+// outcome writes) are independent critical sections in the store; without
+// serialization there is a window in which two concurrent sweeps each observe
+// the same still-pending notification and both deliver it. That race is
+// invisible when DrainOnce runs alone but surfaces whenever two drains overlap
+// — exactly what happens during restart recovery (the backlog is non-empty, so
+// the background DispatchLoop starts draining while an on-call dispatcher
+// triggers a manual /api/notifications/drain), and during any manual catch-up
+// that overlaps the background worker. The symptom is two identical downstream
+// dispatch notifications for a single order operation. Holding d.mu across the
+// load-deliver-mark sequence guarantees that a second sweep cannot load a row
+// until the first has advanced its state, so each notification is delivered at
+// most once per process.
 func (d *Dispatcher) DrainOnce(ctx context.Context) (processed, delivered int, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	now := d.clock.Now()
 	pending, err := d.queue.PendingNotifications(ctx, now, d.cfg.BatchSize)
 	if err != nil {
