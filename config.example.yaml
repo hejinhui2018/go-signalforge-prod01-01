@@ -1,0 +1,37 @@
+# SignalForge runtime configuration.
+#
+# This file documents the configuration surface. The baseline reads flags
+# directly (see `signalforge serve -h`), so this file is informational: it
+# records the defaults and the environment variables / flags that override
+# them, and is the single source of truth for operators.
+
+server:
+  # HTTP listen address. Flag: -addr
+  addr: "127.0.0.1:8080"
+  read_timeout: 10s
+  write_timeout: 15s
+  shutdown_timeout: 10s
+
+storage:
+  # SQLite database path. Use ":memory:" for an ephemeral in-process DB.
+  # Flag: -db
+  path: "signalforge.db"
+  # pragma tuning (applied in the DSN by store.Open)
+  journal_mode: "WAL"
+  busy_timeout_ms: 5000
+  foreign_keys: true
+
+dispatcher:
+  # Background drain interval. 0 disables the loop (drain via /api/notifications/drain).
+  interval: 250ms
+  batch_size: 50
+
+notification:
+  # Retry/detry/dead-letter tuning.
+  max_attempts: 5        # domain.MaxNotificationAttempts
+  retry_base: 100ms      # first backoff
+  retry_max: 5s          # backoff cap
+
+recovery:
+  # Recovery is read-only reconciliation; no knobs beyond running it.
+  on_startup: true
